@@ -148,7 +148,7 @@ class ResearchSessionListCreateView(generics.ListCreateAPIView):
         if not os.getenv("ANTHROPIC_API_KEY"):
             return Response(
                 {"error": "ANTHROPIC_API_KEY is not configured"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         metadata = derive_repository_metadata(request.data["source"])

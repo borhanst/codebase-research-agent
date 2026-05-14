@@ -11,7 +11,7 @@
 - [x] Slice 7: Agent Answers A Question With Tool Calls Logged
 - [x] Slice 8: Agent Reads And Writes Previous Findings
 - [x] Slice 9: Sample Data Command
-- [] Slice 10: README And DECISIONS.md
+- [x] Slice 10: README And DECISIONS.md
 
 Rule: After completing any slice, add it to Done as a single checked line with no
 implementation details.
