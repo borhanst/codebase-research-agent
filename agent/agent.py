@@ -9,7 +9,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 
 from agent.models import ResearchSession, ToolCallLog
-from agent.tools import code_tools
+from agent.tools import code_tools, db_tools
 
 
 class AgentState(TypedDict):
@@ -41,6 +41,14 @@ def run_research_agent(session_id: int) -> ResearchSession:
     session.save(update_fields=["status"])
 
     try:
+        previous_findings = db_tools.get_previous_findings(session)
+        db_tools.create_tool_log(
+            session=session,
+            tool_name="get_previous_findings",
+            tool_input={},
+            tool_output=previous_findings,
+        )
+
         llm = ChatAnthropic(
             model="claude-sonnet-4-20250514",
             api_key=os.getenv("ANTHROPIC_API_KEY"),
@@ -52,9 +60,10 @@ def run_research_agent(session_id: int) -> ResearchSession:
             "question": session.question,
             "messages": [
                 SystemMessage(content=SYSTEM_PROMPT),
+                SystemMessage(content=f"Previous findings:\n{previous_findings}"),
                 HumanMessage(content=session.question),
             ],
-            "tool_calls_count": 0,
+            "tool_calls_count": session.tool_calls_count,
             "max_tool_calls": settings.AGENT_MAX_TOOL_CALLS,
         }
 
@@ -96,7 +105,7 @@ def _build_tools(session: ResearchSession):
     @tool
     def get_previous_findings() -> str:
         """Return previous saved findings for this repository."""
-        return "No previous research found for this repo. Starting fresh exploration."
+        return db_tools.get_previous_findings(session)
 
     @tool
     def get_repo_structure() -> str:
@@ -116,14 +125,7 @@ def _build_tools(session: ResearchSession):
     @tool
     def save_finding(file_path: str, note: str) -> str:
         """Save a useful finding about a file during research."""
-        _create_tool_log(
-            session,
-            "save_finding",
-            {"file_path": file_path, "note": note},
-            note,
-            file_path=file_path,
-            note=note,
-        )
+        db_tools.save_finding(session, file_path, note)
         return "Finding saved."
 
     return [
@@ -146,31 +148,13 @@ def _execute_tool_call(session: ResearchSession, tool_call: dict[str, Any]) -> s
         output = f"Tool error: {exc}"
 
     if name != "save_finding":
-        _create_tool_log(session, name, args, output, file_path=args.get("file_path"))
+        db_tools.create_tool_log(
+            session, name, args, output, file_path=args.get("file_path")
+        )
 
     session.tool_calls_count = ToolCallLog.objects.filter(session=session).count()
     session.save(update_fields=["tool_calls_count"])
     return output
-
-
-def _create_tool_log(
-    session: ResearchSession,
-    tool_name: str,
-    tool_input: dict,
-    tool_output: str,
-    file_path: str | None = None,
-    note: str | None = None,
-) -> ToolCallLog:
-    sequence = ToolCallLog.objects.filter(session=session).count() + 1
-    return ToolCallLog.objects.create(
-        session=session,
-        tool_name=tool_name,
-        tool_input=tool_input,
-        tool_output=tool_output,
-        file_path=file_path,
-        note=note,
-        sequence=sequence,
-    )
 
 
 def _complete_session(session: ResearchSession, final_answer: str) -> None:
