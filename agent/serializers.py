@@ -3,7 +3,7 @@ from urllib.parse import urlparse
 
 from rest_framework import serializers
 
-from agent.models import Repository
+from agent.models import Repository, ResearchSession, ToolCallLog
 
 
 def derive_repository_metadata(source: str) -> dict[str, str]:
@@ -65,3 +65,55 @@ class RepositorySerializer(serializers.ModelSerializer):
 
     def get_file_count(self, obj) -> int:
         return len(obj.file_tree or [])
+
+
+class ToolCallLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ToolCallLog
+        fields = [
+            "id",
+            "tool_name",
+            "tool_input",
+            "tool_output",
+            "file_path",
+            "note",
+            "sequence",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class ResearchSessionSerializer(serializers.ModelSerializer):
+    repo_id = serializers.PrimaryKeyRelatedField(
+        queryset=Repository.objects.all(), source="repo", write_only=True
+    )
+    tool_calls = ToolCallLogSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = ResearchSession
+        fields = [
+            "id",
+            "repo_id",
+            "repo",
+            "question",
+            "final_answer",
+            "status",
+            "tool_calls_count",
+            "token_usage",
+            "error_message",
+            "started_at",
+            "completed_at",
+            "tool_calls",
+        ]
+        read_only_fields = [
+            "id",
+            "repo",
+            "final_answer",
+            "status",
+            "tool_calls_count",
+            "token_usage",
+            "error_message",
+            "started_at",
+            "completed_at",
+            "tool_calls",
+        ]

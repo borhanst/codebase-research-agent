@@ -7,7 +7,10 @@ from agent.views import (
     RepositoryListCreateView,
     RepositoryLoadView,
     RepositorySearchView,
+    RepositorySessionsView,
     RepositoryStructureView,
+    ResearchSessionDetailView,
+    ResearchSessionListCreateView,
     health_check,
 )
 
@@ -31,5 +34,16 @@ urlpatterns = [
         "repos/<int:pk>/search/",
         RepositorySearchView.as_view(),
         name="repository-search",
+    ),
+    path(
+        "repos/<int:pk>/sessions/",
+        RepositorySessionsView.as_view(),
+        name="repository-sessions",
+    ),
+    path("sessions/", ResearchSessionListCreateView.as_view(), name="session-list"),
+    path(
+        "sessions/<int:pk>/",
+        ResearchSessionDetailView.as_view(),
+        name="session-detail",
     ),
 ]

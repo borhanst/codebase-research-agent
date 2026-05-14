@@ -7,7 +7,7 @@
 - [x] Slice 3: Load Repository Source Code
 - [x] Slice 4: Browse Repository Files Via API
 - [x] Slice 5: Read And Search Files Via API
-- [] Slice 6: Create And Retrieve A Research Session
+- [x] Slice 6: Create And Retrieve A Research Session
 - [] Slice 7: Agent Answers A Question With Tool Calls Logged
 - [] Slice 8: Agent Reads And Writes Previous Findings
 - [] Slice 9: Sample Data Command

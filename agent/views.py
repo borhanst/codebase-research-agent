@@ -6,8 +6,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from agent.backends import get_backend
-from agent.models import Repository
-from agent.serializers import RepositorySerializer
+from agent.models import Repository, ResearchSession
+from agent.serializers import RepositorySerializer, ResearchSessionSerializer
 from agent.tools.code_tools import (
     RepositoryNotLoadedError,
     get_repo_structure,
@@ -112,3 +112,29 @@ class RepositorySearchView(APIView):
             )
         except (OSError, RequestException, ValueError, RepositoryNotLoadedError) as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ResearchSessionListCreateView(generics.ListCreateAPIView):
+    serializer_class = ResearchSessionSerializer
+
+    def get_queryset(self):
+        queryset = ResearchSession.objects.prefetch_related("tool_calls")
+        repo_id = self.request.query_params.get("repo_id")
+        if repo_id:
+            queryset = queryset.filter(repo_id=repo_id)
+        return queryset
+
+
+class ResearchSessionDetailView(generics.RetrieveAPIView):
+    queryset = ResearchSession.objects.prefetch_related("tool_calls")
+    serializer_class = ResearchSessionSerializer
+
+
+class RepositorySessionsView(generics.ListAPIView):
+    serializer_class = ResearchSessionSerializer
+
+    def get_queryset(self):
+        return (
+            ResearchSession.objects.filter(repo_id=self.kwargs["pk"])
+            .prefetch_related("tool_calls")
+        )
