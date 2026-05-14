@@ -1,1 +1,51 @@
-# Serializers are added in later slices.
+from pathlib import PurePath
+from urllib.parse import urlparse
+
+from rest_framework import serializers
+
+from agent.models import Repository
+
+
+def derive_repository_metadata(source: str) -> dict[str, str]:
+    parsed = urlparse(source)
+    if parsed.netloc.lower() == "github.com":
+        path_parts = [part for part in parsed.path.strip("/").split("/") if part]
+        if len(path_parts) >= 2:
+            return {
+                "name": f"{path_parts[0]}/{path_parts[1].removesuffix('.git')}",
+                "source_type": Repository.SOURCE_GITHUB,
+            }
+
+    return {
+        "name": PurePath(source.rstrip("/")).name or source,
+        "source_type": Repository.SOURCE_LOCAL,
+    }
+
+
+class RepositorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Repository
+        fields = [
+            "id",
+            "source",
+            "source_type",
+            "name",
+            "default_branch",
+            "created_at",
+        ]
+        read_only_fields = ["id", "source_type", "name", "created_at"]
+        extra_kwargs = {
+            "source": {"validators": []},
+        }
+
+    def create(self, validated_data):
+        source = validated_data["source"]
+        metadata = derive_repository_metadata(source)
+        repository, _created = Repository.objects.get_or_create(
+            source=source,
+            defaults={
+                **metadata,
+                "default_branch": validated_data.get("default_branch", "main"),
+            },
+        )
+        return repository

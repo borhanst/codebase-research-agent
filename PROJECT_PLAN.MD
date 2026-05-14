@@ -3,7 +3,7 @@
 ## Done
 
 - [x] Slice 1: Project Bootstrap And Health Check
-- [] Slice 2: Register And Retrieve A Repository
+- [x] Slice 2: Register And Retrieve A Repository
 - [] Slice 3: Load Repository Source Code
 - [] Slice 4: Browse Repository Files Via API
 - [] Slice 5: Read And Search Files Via API
