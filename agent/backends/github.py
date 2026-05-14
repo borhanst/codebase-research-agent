@@ -40,9 +40,11 @@ class GitHubBackend(RepoBackend):
         self.ensure_cloned()
         return self._local_backend().read_file(path)
 
-    def search_code(self, query: str) -> list[dict]:
+    def search_code(
+        self, query: str, file_paths: list[str] | None = None
+    ) -> list[dict]:
         self.ensure_cloned()
-        return self._local_backend().search_code(query)
+        return self._local_backend().search_code(query, file_paths=file_paths)
 
     def _local_backend(self) -> LocalBackend:
         local_repository = SimpleNamespace(

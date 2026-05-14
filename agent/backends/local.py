@@ -32,11 +32,16 @@ class LocalBackend(RepoBackend):
         file_path = self._safe_path(path)
         return file_path.read_text(encoding="utf-8", errors="replace")
 
-    def search_code(self, query: str) -> list[dict]:
+    def search_code(
+        self, query: str, file_paths: list[str] | None = None
+    ) -> list[dict]:
         results = []
+        target_paths = set(file_paths or [])
         for entry in self.repository.file_tree:
             if len(results) >= 10:
                 break
+            if target_paths and entry["path"] not in target_paths:
+                continue
             try:
                 content = self.read_file(entry["path"])
             except OSError:

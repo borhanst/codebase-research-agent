@@ -30,6 +30,35 @@ def get_repo_structure(repo_id: int) -> dict:
     return structure
 
 
+def build_file_summary(repo_id: int) -> str:
+    """Return a compact file-tree summary for prompt context."""
+    repository = _loaded_repository(repo_id)
+    groups: dict[str, list[str]] = {}
+
+    for entry in repository.file_tree:
+        path = entry["path"]
+        top_level = path.split("/", 1)[0] if "/" in path else "./"
+        groups.setdefault(top_level, []).append(path)
+
+    total_files = len(repository.file_tree)
+    lines = [f"Total files: {total_files}"]
+
+    for group, paths in sorted(groups.items()):
+        sorted_paths = sorted(paths)
+        label = group if group == "./" else f"{group}/"
+        lines.append(f"{label} ({len(sorted_paths)} files)")
+
+        limit = len(sorted_paths) if total_files <= 200 else 10
+        for path in sorted_paths[:limit]:
+            lines.append(f"  {path}")
+
+        remaining = len(sorted_paths) - limit
+        if remaining > 0:
+            lines.append(f"  ...and {remaining} more")
+
+    return "\n".join(lines)
+
+
 def list_files(repo_id: int, path: str = "") -> list[dict]:
     repository = _loaded_repository(repo_id)
     normalized_path = path.strip("/")
@@ -91,9 +120,14 @@ def read_file(repo_id: int, file_path: str) -> dict:
     }
 
 
-def search_code(repo_id: int, query: str) -> list[dict] | dict:
+def search_code(
+    repo_id: int, query: str, file_paths: list[str] | None = None
+) -> list[dict] | dict:
     repository = _loaded_repository(repo_id)
-    results = get_backend(repository).search_code(query)
+    if file_paths:
+        for file_path in file_paths:
+            _known_file(repository, file_path)
+    results = get_backend(repository).search_code(query, file_paths=file_paths)
     if isinstance(results, dict):
         return results
     return results[:10]

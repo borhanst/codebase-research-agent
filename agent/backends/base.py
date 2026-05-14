@@ -23,7 +23,9 @@ class RepoBackend(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def search_code(self, query: str) -> list[dict]:
+    def search_code(
+        self, query: str, file_paths: list[str] | None = None
+    ) -> list[dict]:
         raise NotImplementedError
 
 

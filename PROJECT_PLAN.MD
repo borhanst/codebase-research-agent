@@ -3,11 +3,11 @@
 ## Done
 
 - [x] Slice 1: Project Bootstrap And Health Check
-- [x] Slice 2: Register And Retrieve A Repository
-- [x] Slice 3: Load Repository Source Code
+- [~] Slice 2: Register And Retrieve A Repository  # Now internal/admin-only
+- [~] Slice 3: Load Repository Source Code        # Load endpoint removed; auto-load on first use
 - [x] Slice 4: Browse Repository Files Via API
 - [x] Slice 5: Read And Search Files Via API
-- [x] Slice 6: Create And Retrieve A Research Session
+- [~] Slice 6: Create And Retrieve A Research Session  # Wrapped in research endpoint
 - [x] Slice 7: Agent Answers A Question With Tool Calls Logged
 - [x] Slice 8: Agent Reads And Writes Previous Findings
 - [x] Slice 9: Sample Data Command
@@ -26,9 +26,13 @@ implementation details.
 | Database | SQLite by default, PostgreSQL-ready via env |
 | Agent orchestration | LangGraph ReAct loop |
 | LLM | Claude claude-sonnet-4-20250514 via LangChain Anthropic |
+| LLM (Alternative) | OpenAI gpt-4o via LangChain OpenAI |
+| LLM Provider Selection | Via LLM_PROVIDER env var (anthropic/openai) + LLM_API_KEY |
 | Repo sources | GitHub URL (API) or local path (filesystem) |
 | Execution | Synchronous — agent runs inside the request |
 | Dependency management | `uv` + `pyproject.toml` |
+| **User Workflow** | **Single request: POST /api/research/ with {"source": "<url>", "question": "<text>"}** |
+| **Follow-ups** | **POST /api/research/{session_id}/followup/ with {"question": "<text>"}** |
 
 ---
 
@@ -130,8 +134,7 @@ curl http://localhost:8000/api/health/
 
 **Depends on:** Slice 1
 
-**Goal:** Persist a repository record. Full CRUD for one model end to end —
-URL in, record out. First real model + migration + serializer + view + admin.
+**Goal:** Persist a repository record. **This is now an internal/admin-only operation** — users no longer interact with repo registration directly.
 
 **What to build:**
 
@@ -155,25 +158,27 @@ GET  /api/repos/{id}/   retrieve one repo
 - Duplicate source returns the existing record, not a 400
 - Register model in `admin.py`
 
+**Note:** While the underlying Repository model and registration logic still exist, the explicit `/api/repos/` endpoints are now intended for internal/admin use only. User-facing repo registration happens automatically via the research endpoint.
+
 **What you can test after this slice:**
 ```bash
-# Register a GitHub repo
+# Register a GitHub repo (internal verification)
 curl -X POST http://localhost:8000/api/repos/ \
   -H "Content-Type: application/json" \
   -d '{"source": "https://github.com/encode/httpx"}'
 → {"id": 1, "source": "https://github.com/encode/httpx", "name": "encode/httpx", "source_type": "github"}
 
-# Register a local path
+# Register a local path (internal verification)
 curl -X POST http://localhost:8000/api/repos/ \
   -d '{"source": "/home/user/myproject"}'
 → {"id": 2, "name": "myproject", "source_type": "local"}
 
-# Duplicate — returns existing record
+# Duplicate — returns existing record (internal verification)
 curl -X POST http://localhost:8000/api/repos/ \
   -d '{"source": "https://github.com/encode/httpx"}'
 → {"id": 1, ...}   ← same id, not a new record
 
-# List
+# List (internal verification)
 curl http://localhost:8000/api/repos/
 → [{"id": 1, ...}, {"id": 2, ...}]
 ```
@@ -189,8 +194,7 @@ curl http://localhost:8000/api/repos/
 
 **Depends on:** Slice 2
 
-**Goal:** Given a registered repo, make its file tree available. Introduces the
-backend abstraction and proves GitHub API + local filesystem both work.
+**Goal:** **Remove explicit load endpoint** — repository loading now happens automatically on first use. The backend abstraction still proves GitHub API + local filesystem both work.
 
 **What to build:**
 
@@ -207,14 +211,10 @@ Backend abstraction:
 - `backends/local.py` — `LocalBackend`: `git ls-files` or `os.walk`
 - `backends/__init__.py` — `get_backend(source)` factory
 
-Load endpoint:
-```
-POST /api/repos/{id}/load/
-```
-- Calls `backend.get_full_tree()`, stores result in `repo.file_tree`
-- Updates `repo.last_analyzed`
-- Re-loading refreshes the cache
-- Skips binary files and noisy dirs (`.git`, `__pycache__`, `node_modules`, `venv`)
+**Load endpoint removed:** Loading is now automatic in the research endpoint:
+- When a research request specifies a source, check if `repo.file_tree` is empty
+- If empty, auto-load using backend (clone/index for GitHub, os.walk for local)
+- Update `repo.file_tree` and `repo.last_analyzed`
 
 Each file entry in `file_tree`:
 ```json
@@ -223,28 +223,34 @@ Each file entry in `file_tree`:
 
 **What you can test after this slice:**
 ```bash
-# Load a GitHub repo (requires GITHUB_TOKEN for best results)
+# The explicit load endpoint no longer exists (should return 404)
 curl -X POST http://localhost:8000/api/repos/1/load/
-→ {"status": "loaded", "file_count": 214, "last_analyzed": "2025-05-14T10:00:00Z"}
+→ 404 Not Found
 
-# Load a local path (no token needed)
-curl -X POST http://localhost:8000/api/repos/2/load/
-→ {"status": "loaded", "file_count": 47, "last_analyzed": "2025-05-14T10:00:00Z"}
+# Instead, test automatic loading via research endpoint:
+curl -X POST http://localhost:8000/api/research/ \
+  -d '{"source": "https://github.com/encode/httpx", "question": "test"}'
+→ {"status": "completed", ...}  # Should auto-load and complete research
 
-# Retrieve repo — now shows file_count and last_analyzed
+# Load a local path (no token needed) via research:
+curl -X POST http://localhost:8000/api/research/ \
+  -d '{"source": "/tmp/testrepo", "question": "test"}'
+→ {"status": "completed", ...}  # Should auto-load and complete research
+
+# Retrieve repo — shows file_count and last_analyzed (after first research)
 curl http://localhost:8000/api/repos/1/
 → {"id": 1, ..., "file_count": 214, "last_analyzed": "2025-..."}
 
-# Re-loading refreshes without creating duplicate
-curl -X POST http://localhost:8000/api/repos/1/load/
-→ {"status": "loaded", "file_count": 214, ...}  ← same repo id
+# Subsequent research for same repo skips loading (uses cached file_tree)
 ```
 
 **Acceptance:**
+- No explicit load endpoint exists (returns 404)
+- First research request for a repo triggers automatic loading
+- Subsequent requests for same repo skip loading (uses cached file_tree)
 - Both backends produce `{path, type, size}` dicts with consistent shape
 - `file_tree` stored on the `Repository` record after load
 - `.git`, `__pycache__`, binary files excluded from tree
-- Re-loading updates `last_analyzed` without creating a new record
 
 ---
 
@@ -373,8 +379,7 @@ curl "http://localhost:8000/api/repos/1/search/?q=anything"
 
 **Depends on:** Slice 2 (Repository model)
 
-**Goal:** Persist questions and answers with full status lifecycle. Testable before
-the agent exists — creating a session just saves it as `pending`.
+**Goal:** Session creation is now wrapped in the research endpoint. The core modeling (sessions, tool logs) remains testable before the agent exists — creating a session just saves it as `pending`.
 
 **What to build:**
 
@@ -403,15 +408,22 @@ sequence          IntegerField        order within session — not created_at
 created_at        DateTimeField auto
 ```
 
-Endpoints:
+**Endpoints:** (Note: Session creation is now internal; user-facing endpoints are below)
 ```
+# INTERNAL/ADMIN ONLY:
 POST /api/sessions/              create session — status=pending, no agent yet
 GET  /api/sessions/              list, filter by ?repo_id=
 GET  /api/sessions/{id}/         detail with tool_calls[] included
 GET  /api/repos/{id}/sessions/   all sessions for a repo
+
+# USER-FACING (new):
+POST /api/research/              start research — source + question together
+GET  /api/research/{id}/         get session result
+POST /api/research/{id}/followup/ ask follow-up — no URL needed
+GET  /api/research/?source=<url> list past sessions for a repo
 ```
 
-`POST /api/sessions/` request:
+`POST /api/sessions/` request (internal):
 ```json
 {"repo_id": 1, "question": "How does retry logic work?"}
 ```
@@ -420,24 +432,38 @@ Register both models in `admin.py` with `ToolCallLog` as inline on `ResearchSess
 
 **What you can test after this slice:**
 ```bash
-# Create a session — just persists, no agent
+# Internal session creation still works:
 curl -X POST http://localhost:8000/api/sessions/ \
   -d '{"repo_id": 1, "question": "How does retry logic work?"}'
 → {"id": 1, "status": "pending", "question": "...", "final_answer": null,
    "tool_calls_count": 0, "tool_calls": []}
 
-# Retrieve
+# Retrieve internal session
 curl http://localhost:8000/api/sessions/1/
 → {"id": 1, "status": "pending", "tool_calls": [], ...}
 
-# List all sessions for a repo
+# List all sessions for a repo (internal)
 curl http://localhost:8000/api/repos/1/sessions/
 → [{"id": 1, "status": "pending", ...}]
 
 # Admin — ResearchSession with inline ToolCallLog (empty for now)
+
+# NEW: User-facing research endpoint (replaces above workflow):
+curl -X POST http://localhost:8000/api/research/ \
+  -d '{"source": "https://github.com/encode/httpx", "question": "How does retry logic work?"}'
+→ {"id": 1, "status": "completed", "final_answer": "...", ...}
+
+# Follow-up without URL:
+curl -X POST http://localhost:8000/api/research/1/followup/ \
+  -d '{"question": "What backoff strategies are supported?"}'
+→ {"id": 2, "status": "completed", ...}
 ```
 
 **Acceptance:**
+- POST /api/research/ with source+question returns completed session
+- POST /api/research/{id}/followup/ with question works (no source needed)
+- GET /api/research/?source=<url> lists sessions for that repo
+- Internal session endpoints still functional for admin/testing
 - `tool_calls` is `[]` on a new session — not `null`
 - `sequence` field present on `ToolCallLog` model
 - Admin shows `ToolCallLog` as inline under `ResearchSession`

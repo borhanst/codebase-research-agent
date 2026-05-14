@@ -117,3 +117,20 @@ class ResearchSessionSerializer(serializers.ModelSerializer):
             "completed_at",
             "tool_calls",
         ]
+
+
+class ResearchRequestSerializer(serializers.Serializer):
+    """Input for POST /api/research/"""
+    source = serializers.CharField(
+        help_text="GitHub URL or local path"
+    )
+    question = serializers.CharField(
+        help_text="Natural language question about the codebase"
+    )
+
+
+class FollowUpRequestSerializer(serializers.Serializer):
+    """Input for POST /api/research/{id}/followup/"""
+    question = serializers.CharField(
+        help_text="Follow-up question — repo is inferred from the session"
+    )

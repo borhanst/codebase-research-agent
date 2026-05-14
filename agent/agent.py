@@ -7,6 +7,8 @@ from django.utils import timezone
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
 
 from agent.models import ResearchSession, ToolCallLog
 from agent.tools import code_tools, db_tools
@@ -24,14 +26,21 @@ class AgentState(TypedDict):
 SYSTEM_PROMPT = """You are a codebase research agent.
 
 Tool order:
-1. get_previous_findings - always call this first to check prior research.
-2. get_repo_structure - understand codebase layout.
-3. search_code - locate relevant files before reading.
-4. read_file - only read files search confirmed relevant.
-5. save_finding - log discoveries as they happen, not only at the end.
-6. final answer - cite specific file paths and line numbers.
+1. plan_research - use the provided file tree and previous findings to choose
+   likely files and search terms.
+2. search_code - search planned files with specific symbols or keywords.
+3. read_file - only read files search confirmed relevant.
+4. save_finding - log discoveries as they happen, not only at the end.
+5. final answer - cite specific file paths and line numbers.
 
 Keep exploring until you can answer with concrete file citations.
+
+Rules:
+- The repository structure and previous findings are already provided in context.
+- Never pass a natural-language sentence to search_code.
+- Extract specific symbols or keywords first, then search for those terms.
+- Prefer targeted file_paths from plan_research. Use whole-repo search only as
+  a fallback.
 """
 
 
@@ -42,6 +51,7 @@ def run_research_agent(session_id: int) -> ResearchSession:
 
     try:
         previous_findings = db_tools.get_previous_findings(session)
+        file_summary = code_tools.build_file_summary(session.repo_id)
         db_tools.create_tool_log(
             session=session,
             tool_name="get_previous_findings",
@@ -49,10 +59,34 @@ def run_research_agent(session_id: int) -> ResearchSession:
             tool_output=previous_findings,
         )
 
-        llm = ChatAnthropic(
-            model="claude-sonnet-4-20250514",
-            api_key=os.getenv("ANTHROPIC_API_KEY"),
-        ).bind_tools(_build_tools(session))
+        # LLM Provider Selection
+        provider = os.getenv("LLM_PROVIDER", "anthropic").lower()
+        api_key = os.getenv("LLM_API_KEY")
+
+        if not api_key:
+            raise ValueError("LLM_API_KEY environment variable is required")
+
+        if provider == "anthropic":
+            llm = ChatAnthropic(
+                model="claude-sonnet-4-20250514",
+                api_key=api_key,
+            ).bind_tools(_build_tools(session))
+        elif provider == "openai":
+            llm = ChatOpenAI(
+                model="gpt-4o",  # or "gpt-4-turbo"
+                api_key=api_key,
+            ).bind_tools(_build_tools(session))
+        elif provider == "google" or provider == "gemini":
+            llm = ChatGoogleGenerativeAI(
+                model="gemini-2.5-flash",
+                api_key=api_key,
+            ).bind_tools(_build_tools(session))
+        else:
+            msg = (
+                f"Unsupported LLM_PROVIDER: {provider}. "
+                "Use 'anthropic' or 'openai'"
+            )
+            raise ValueError(msg)
 
         state: AgentState = {
             "session_id": session.id,
@@ -61,7 +95,14 @@ def run_research_agent(session_id: int) -> ResearchSession:
             "messages": [
                 SystemMessage(content=SYSTEM_PROMPT),
                 SystemMessage(content=f"Previous findings:\n{previous_findings}"),
-                HumanMessage(content=session.question),
+                HumanMessage(
+                    content=(
+                        f"Repository structure:\n{file_summary}\n\n"
+                        f"Question: {session.question}\n\n"
+                        "Start by calling plan_research with likely files and "
+                        "specific search terms."
+                    )
+                ),
             ],
             "tool_calls_count": session.tool_calls_count,
             "max_tool_calls": settings.AGENT_MAX_TOOL_CALLS,
@@ -113,9 +154,35 @@ def _build_tools(session: ResearchSession):
         return json.dumps(code_tools.get_repo_structure(repo_id))
 
     @tool
-    def search_code(query: str) -> str:
-        """Search code for a keyword or symbol."""
-        return json.dumps(code_tools.search_code(repo_id, query))
+    def plan_research(
+        relevant_files: list[str], search_terms: list[str], reasoning: str
+    ) -> str:
+        """
+        Call this before searching.
+
+        Use the provided repository structure to identify likely file paths and
+        grep-friendly search terms. Terms must be specific symbols or keywords,
+        not full natural-language questions.
+        """
+        return json.dumps(
+            {
+                "planned_files": relevant_files[:10],
+                "planned_terms": search_terms[:8],
+                "reasoning": reasoning,
+                "message": "Plan recorded. Search these files with these terms next.",
+            }
+        )
+
+    @tool
+    def search_code(query: str, file_paths: list[str] | None = None) -> str:
+        """
+        Search code for a specific keyword, class name, or function name.
+
+        Good queries: "RetryPolicy", "create_agent", "build_graph".
+        Bad queries: "how does retry work", "where is the agent created".
+        Pass file_paths from plan_research when available.
+        """
+        return json.dumps(code_tools.search_code(repo_id, query, file_paths=file_paths))
 
     @tool
     def read_file(file_path: str) -> str:
@@ -131,6 +198,7 @@ def _build_tools(session: ResearchSession):
     return [
         get_previous_findings,
         get_repo_structure,
+        plan_research,
         search_code,
         read_file,
         save_finding,

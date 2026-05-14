@@ -32,6 +32,10 @@ The agent runs synchronously inside `POST /api/sessions/`. This is simple, trans
 
 `read_file` always returns line numbers so final answers can cite file paths and specific lines. Files up to 200 lines are returned fully. Larger files return the first 150 lines, an omission note, and the final 30 lines. This preserves imports, declarations, and tail-end context while protecting the LLM context window from accidental full-file dumps.
 
+## Natural-Language Research Planning
+
+The agent receives a compact repository file-tree summary in its initial context and must call `plan_research` before searching. That planning step converts a natural-language question into likely file paths and specific symbols or keywords. `search_code` remains deterministic: it searches exact terms and can optionally restrict results to planned `file_paths`. This keeps grep-style search simple while letting the LLM use repository structure to avoid useless searches like matching the full sentence `how does agent create function work`.
+
 ## Stopping Conditions
 
 The agent has three stopping conditions. First, natural completion happens when the model returns an answer with no tool calls. Second, `AGENT_MAX_TOOL_CALLS` prevents infinite loops and runaway cost. Third, tool errors are converted into string outputs where possible, so one bad file path or search failure does not crash the entire reasoning loop. Sessions are always moved to `completed` or `failed`, never left at `running` intentionally.
