@@ -29,10 +29,30 @@ class LocalBackend(RepoBackend):
         return sorted(entries, key=lambda item: item["path"])
 
     def read_file(self, path: str) -> str:
-        raise NotImplementedError("read_file is added in Slice 5")
+        file_path = self._safe_path(path)
+        return file_path.read_text(encoding="utf-8", errors="replace")
 
     def search_code(self, query: str) -> list[dict]:
-        raise NotImplementedError("search_code is added in Slice 5")
+        results = []
+        for entry in self.repository.file_tree:
+            if len(results) >= 10:
+                break
+            try:
+                content = self.read_file(entry["path"])
+            except OSError:
+                continue
+            for line_number, line in enumerate(content.splitlines(), start=1):
+                if query.lower() in line.lower():
+                    results.append(
+                        {
+                            "path": entry["path"],
+                            "line_number": line_number,
+                            "line": line.strip(),
+                        }
+                    )
+                    if len(results) >= 10:
+                        break
+        return results
 
     def _is_binary(self, path: Path) -> bool:
         try:
@@ -40,3 +60,12 @@ class LocalBackend(RepoBackend):
                 return b"\0" in file.read(1024)
         except OSError:
             return True
+
+    def _safe_path(self, path: str) -> Path:
+        root = Path(self.repository.source).expanduser().resolve()
+        file_path = (root / path).resolve()
+        if root not in file_path.parents and file_path != root:
+            raise ValueError("File path must stay inside the repository.")
+        if not file_path.is_file():
+            raise FileNotFoundError(f"File not found: {path}")
+        return file_path

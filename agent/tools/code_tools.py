@@ -1,5 +1,6 @@
 from pathlib import PurePosixPath
 
+from agent.backends import get_backend
 from agent.models import Repository
 
 
@@ -66,6 +67,38 @@ def list_files(repo_id: int, path: str = "") -> list[dict]:
     )
 
 
+def read_file(repo_id: int, file_path: str) -> dict:
+    repository = _loaded_repository(repo_id)
+    _known_file(repository, file_path)
+    content = get_backend(repository).read_file(file_path)
+    lines = content.splitlines()
+    truncated = len(lines) > 200
+
+    if truncated:
+        omitted = len(lines) - 180
+        selected_lines = lines[:150]
+        numbered_content = _numbered_lines(selected_lines, start=1)
+        numbered_content += f"\n\n[{omitted} lines omitted]\n\n"
+        numbered_content += _numbered_lines(lines[-30:], start=len(lines) - 29)
+    else:
+        numbered_content = _numbered_lines(lines, start=1)
+
+    return {
+        "path": file_path,
+        "line_count": len(lines),
+        "truncated": truncated,
+        "content": numbered_content,
+    }
+
+
+def search_code(repo_id: int, query: str) -> list[dict] | dict:
+    repository = _loaded_repository(repo_id)
+    results = get_backend(repository).search_code(query)
+    if isinstance(results, dict):
+        return results
+    return results[:10]
+
+
 def _loaded_repository(repo_id: int) -> Repository:
     repository = Repository.objects.get(pk=repo_id)
     if not repository.file_tree:
@@ -73,3 +106,15 @@ def _loaded_repository(repo_id: int) -> Repository:
             f"Repository not loaded. Call POST /api/repos/{repo_id}/load/ first."
         )
     return repository
+
+
+def _known_file(repository: Repository, file_path: str) -> None:
+    if not any(entry["path"] == file_path for entry in repository.file_tree):
+        raise FileNotFoundError(f"File not found in loaded repository: {file_path}")
+
+
+def _numbered_lines(lines: list[str], start: int) -> str:
+    return "\n".join(
+        f"{line_number}: {line}"
+        for line_number, line in enumerate(lines, start=start)
+    )

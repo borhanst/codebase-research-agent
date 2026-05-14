@@ -12,6 +12,8 @@ from agent.tools.code_tools import (
     RepositoryNotLoadedError,
     get_repo_structure,
     list_files,
+    read_file,
+    search_code,
 )
 
 
@@ -77,4 +79,36 @@ class RepositoryFilesView(APIView):
                 {"error": "Repository not found."}, status=status.HTTP_404_NOT_FOUND
             )
         except RepositoryNotLoadedError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RepositoryFileView(APIView):
+    def get(self, request, pk):
+        file_path = request.query_params.get("path")
+        if not file_path:
+            return Response({"error": "Missing required query param: path"}, status=400)
+        try:
+            return Response(read_file(pk, file_path))
+        except Repository.DoesNotExist:
+            return Response(
+                {"error": "Repository not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        except (FileNotFoundError, ValueError, RepositoryNotLoadedError) as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except RequestException as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RepositorySearchView(APIView):
+    def get(self, request, pk):
+        query = request.query_params.get("q")
+        if not query:
+            return Response({"error": "Missing required query param: q"}, status=400)
+        try:
+            return Response(search_code(pk, query))
+        except Repository.DoesNotExist:
+            return Response(
+                {"error": "Repository not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        except (OSError, RequestException, ValueError, RepositoryNotLoadedError) as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)

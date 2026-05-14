@@ -3,8 +3,10 @@ from django.urls import path
 from agent.views import (
     RepositoryDetailView,
     RepositoryFilesView,
+    RepositoryFileView,
     RepositoryListCreateView,
     RepositoryLoadView,
+    RepositorySearchView,
     RepositoryStructureView,
     health_check,
 )
@@ -23,5 +25,11 @@ urlpatterns = [
         "repos/<int:pk>/files/",
         RepositoryFilesView.as_view(),
         name="repository-files",
+    ),
+    path("repos/<int:pk>/file/", RepositoryFileView.as_view(), name="repository-file"),
+    path(
+        "repos/<int:pk>/search/",
+        RepositorySearchView.as_view(),
+        name="repository-search",
     ),
 ]
