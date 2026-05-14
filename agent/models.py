@@ -13,6 +13,9 @@ class Repository(models.Model):
     source_type = models.CharField(max_length=20, choices=SOURCE_TYPE_CHOICES)
     name = models.CharField(max_length=255)
     default_branch = models.CharField(max_length=100, default="main")
+    local_path = models.CharField(max_length=500, null=True, blank=True)
+    file_tree = models.JSONField(default=list, blank=True)
+    last_analyzed = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

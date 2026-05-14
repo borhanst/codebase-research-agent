@@ -23,6 +23,8 @@ def derive_repository_metadata(source: str) -> dict[str, str]:
 
 
 class RepositorySerializer(serializers.ModelSerializer):
+    file_count = serializers.SerializerMethodField()
+
     class Meta:
         model = Repository
         fields = [
@@ -31,9 +33,20 @@ class RepositorySerializer(serializers.ModelSerializer):
             "source_type",
             "name",
             "default_branch",
+            "local_path",
+            "file_count",
+            "last_analyzed",
             "created_at",
         ]
-        read_only_fields = ["id", "source_type", "name", "created_at"]
+        read_only_fields = [
+            "id",
+            "source_type",
+            "name",
+            "local_path",
+            "file_count",
+            "last_analyzed",
+            "created_at",
+        ]
         extra_kwargs = {
             "source": {"validators": []},
         }
@@ -49,3 +62,6 @@ class RepositorySerializer(serializers.ModelSerializer):
             },
         )
         return repository
+
+    def get_file_count(self, obj) -> int:
+        return len(obj.file_tree or [])

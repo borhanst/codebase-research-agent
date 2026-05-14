@@ -1,6 +1,11 @@
 from django.http import JsonResponse
-from rest_framework import generics
+from django.utils import timezone
+from requests import RequestException
+from rest_framework import generics, status
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from agent.backends import get_backend
 from agent.models import Repository
 from agent.serializers import RepositorySerializer
 
@@ -17,3 +22,30 @@ class RepositoryListCreateView(generics.ListCreateAPIView):
 class RepositoryDetailView(generics.RetrieveAPIView):
     queryset = Repository.objects.all()
     serializer_class = RepositorySerializer
+
+
+class RepositoryLoadView(APIView):
+    def post(self, request, pk):
+        repository = generics.get_object_or_404(Repository, pk=pk)
+        backend = get_backend(repository)
+        try:
+            file_tree = backend.get_full_tree()
+        except (OSError, RequestException, ValueError) as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        repository.file_tree = file_tree
+        repository.last_analyzed = timezone.now()
+        update_fields = ["file_tree", "last_analyzed"]
+        if repository.source_type == Repository.SOURCE_LOCAL:
+            repository.local_path = repository.source
+            update_fields.append("local_path")
+        repository.save(update_fields=update_fields)
+
+        return Response(
+            {
+                "status": "loaded",
+                "file_count": len(file_tree),
+                "last_analyzed": repository.last_analyzed,
+            },
+            status=status.HTTP_200_OK,
+        )
