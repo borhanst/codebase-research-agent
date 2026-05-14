@@ -46,4 +46,43 @@ The next improvements would be background execution, pagination for list endpoin
 
 ## AI Tool Usage
 
-AI assistance was used to implement the project slice by slice from the provided plan, generate Django/DRF boilerplate, design the backend abstraction, and draft documentation. Each slice was verified with Django checks, Ruff, and focused API or mocked-agent commands before committing. The generated code was edited and constrained to the project requirements rather than accepted blindly.
+My workflow was context-first, not prompt-first.
+
+Before writing any code I spent significant time brainstorming with Claude —
+sharing the job requirements, discussing architecture trade-offs, debating
+schema decisions, and working through the agent design. By the time we wrote
+any code, the LLM had complete context about what we were building and why.
+
+From that shared context we generated a vertical slice plan — one testable
+feature at a time. Each slice was small enough that when I gave it to the
+LLM with full project context, the generated code fit correctly into the
+existing structure without major surgery.
+
+Roughly 90% of the code was AI-generated. The 10% I wrote manually or
+directed very specifically:
+- The system prompt ordering — I iterated on this myself because the LLM
+  kept producing generic prompts that didn't enforce the right tool call order
+- The plan_research tool design — I described the exact behavior I wanted
+  and reviewed the output closely because this was the core insight of the agent
+- The backend abstraction decision — I made the call to use an ABC with a
+  factory, the LLM implemented it once I specified the pattern
+- The stopping conditions — I specified all three layers explicitly rather
+  than accepting the LLM's first attempt which only had one
+
+Where AI helped most:
+- Django/DRF boilerplate — serializers, admin, URL patterns, migrations
+- LangGraph graph wiring — the node/edge structure once state was defined
+- LocalBackend file operations — grep parsing, os.walk filtering
+
+Where it needed correction:
+- Initial LangGraph attempt used ToolMessage incorrectly — caught during
+  testing and fixed manually
+- First version of search_code returned full file contents instead of
+  snippets — I specified the -A/-B grep flags explicitly
+- The seed_demo command initially didn't check for existing records —
+  idempotency was something I caught and directed the fix for
+
+The key insight: LLMs write better code when they have complete context.
+Spending time on architecture and planning before coding meant the generated
+code needed fewer corrections than if I had just prompted slice by slice
+without shared context.
