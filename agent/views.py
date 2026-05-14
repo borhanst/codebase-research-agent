@@ -8,6 +8,11 @@ from rest_framework.views import APIView
 from agent.backends import get_backend
 from agent.models import Repository
 from agent.serializers import RepositorySerializer
+from agent.tools.code_tools import (
+    RepositoryNotLoadedError,
+    get_repo_structure,
+    list_files,
+)
 
 
 def health_check(request):
@@ -49,3 +54,27 @@ class RepositoryLoadView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class RepositoryStructureView(APIView):
+    def get(self, request, pk):
+        try:
+            return Response(get_repo_structure(pk))
+        except Repository.DoesNotExist:
+            return Response(
+                {"error": "Repository not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        except RepositoryNotLoadedError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RepositoryFilesView(APIView):
+    def get(self, request, pk):
+        try:
+            return Response(list_files(pk, request.query_params.get("path", "")))
+        except Repository.DoesNotExist:
+            return Response(
+                {"error": "Repository not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        except RepositoryNotLoadedError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)

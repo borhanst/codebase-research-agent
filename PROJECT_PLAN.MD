@@ -5,7 +5,7 @@
 - [x] Slice 1: Project Bootstrap And Health Check
 - [x] Slice 2: Register And Retrieve A Repository
 - [x] Slice 3: Load Repository Source Code
-- [] Slice 4: Browse Repository Files Via API
+- [x] Slice 4: Browse Repository Files Via API
 - [] Slice 5: Read And Search Files Via API
 - [] Slice 6: Create And Retrieve A Research Session
 - [] Slice 7: Agent Answers A Question With Tool Calls Logged
