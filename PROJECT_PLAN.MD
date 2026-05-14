@@ -8,7 +8,7 @@
 - [x] Slice 4: Browse Repository Files Via API
 - [x] Slice 5: Read And Search Files Via API
 - [x] Slice 6: Create And Retrieve A Research Session
-- [] Slice 7: Agent Answers A Question With Tool Calls Logged
+- [x] Slice 7: Agent Answers A Question With Tool Calls Logged
 - [] Slice 8: Agent Reads And Writes Previous Findings
 - [] Slice 9: Sample Data Command
 - [] Slice 10: README And DECISIONS.md

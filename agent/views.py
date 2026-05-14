@@ -1,3 +1,5 @@
+import os
+
 from django.http import JsonResponse
 from django.utils import timezone
 from requests import RequestException
@@ -5,9 +7,14 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from agent.agent import run_research_agent
 from agent.backends import get_backend
 from agent.models import Repository, ResearchSession
-from agent.serializers import RepositorySerializer, ResearchSessionSerializer
+from agent.serializers import (
+    RepositorySerializer,
+    ResearchSessionSerializer,
+    derive_repository_metadata,
+)
 from agent.tools.code_tools import (
     RepositoryNotLoadedError,
     get_repo_structure,
@@ -123,6 +130,53 @@ class ResearchSessionListCreateView(generics.ListCreateAPIView):
         if repo_id:
             queryset = queryset.filter(repo_id=repo_id)
         return queryset
+
+    def create(self, request, *args, **kwargs):
+        if "source" not in request.data:
+            return super().create(request, *args, **kwargs)
+
+        if not request.data.get("question"):
+            return Response(
+                {"error": "Missing required field: question"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not request.data.get("source"):
+            return Response(
+                {"error": "Missing required field: source"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not os.getenv("ANTHROPIC_API_KEY"):
+            return Response(
+                {"error": "ANTHROPIC_API_KEY is not configured"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        metadata = derive_repository_metadata(request.data["source"])
+        repository, _created = Repository.objects.get_or_create(
+            source=request.data["source"],
+            defaults=metadata,
+        )
+        if not repository.file_tree:
+            try:
+                file_tree = get_backend(repository).get_full_tree()
+            except (OSError, RequestException, ValueError) as exc:
+                return Response(
+                    {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST
+                )
+            repository.file_tree = file_tree
+            repository.last_analyzed = timezone.now()
+            repository.save(update_fields=["file_tree", "last_analyzed"])
+
+        session = ResearchSession.objects.create(
+            repo=repository,
+            question=request.data["question"],
+            status=ResearchSession.STATUS_PENDING,
+        )
+        run_research_agent(session.id)
+        serializer = self.get_serializer(
+            ResearchSession.objects.prefetch_related("tool_calls").get(pk=session.id)
+        )
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 class ResearchSessionDetailView(generics.RetrieveAPIView):
