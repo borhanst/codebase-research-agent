@@ -75,14 +75,13 @@ class ResearchView(generics.GenericAPIView):
         session = ResearchSession.objects.create(repo=repo, question=question)
 
         try:
-            run_research_agent(session.id)
+            session = run_research_agent(session.id)
         except Exception as e:
             return Response(
                 {"error": str(e), "session_id": session.id},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
-        
-        session.refresh_from_db()
+
         return Response(
             ResearchSessionSerializer(session).data,
             status=status.HTTP_201_CREATED,
@@ -140,14 +139,13 @@ class ResearchFollowUpView(generics.GenericAPIView):
         )
 
         try:
-            run_research_agent(session.id)
+            session = run_research_agent(session.id)
         except Exception as e:
             return Response(
                 {"error": str(e), "session_id": session.id},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        session.refresh_from_db()
         return Response(
             ResearchSessionSerializer(session).data,
             status=status.HTTP_201_CREATED,
