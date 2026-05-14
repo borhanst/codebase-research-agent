@@ -1,96 +1,52 @@
-import os
-from urllib.parse import urlparse
+import hashlib
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
 
-import requests
+from django.conf import settings
 
-from agent.backends.base import RepoBackend, is_noisy_path
+from agent.backends.base import RepoBackend
+from agent.backends.local import LocalBackend
 
 
 class GitHubBackend(RepoBackend):
-    def get_full_tree(self) -> list[dict]:
-        owner, repo = self._owner_repo()
-        url = (
-            f"https://api.github.com/repos/{owner}/{repo}/git/trees/"
-            f"{self.repository.default_branch}?recursive=1"
+    def __init__(self, repository):
+        super().__init__(repository)
+        repo_hash = hashlib.md5(repository.source.encode(), usedforsecurity=False)
+        self.clone_dir = Path(settings.REPO_STORAGE_DIR) / repo_hash.hexdigest()
+
+    def ensure_cloned(self) -> Path:
+        if self.clone_dir.is_dir():
+            return self.clone_dir
+
+        self.clone_dir.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["git", "clone", "--depth=1", self.repository.source, str(self.clone_dir)],
+            check=True,
+            capture_output=True,
+            text=True,
         )
-        headers = {"Accept": "application/vnd.github+json"}
-        token = os.getenv("GITHUB_TOKEN")
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
+        return self.clone_dir
 
-        response = requests.get(url, headers=headers, timeout=30)
-        response.raise_for_status()
-        tree = response.json().get("tree", [])
+    def get_full_tree(self) -> list[dict]:
+        self.ensure_cloned()
+        return self._local_backend().get_full_tree()
 
-        return [
-            {"path": item["path"], "type": "file", "size": item.get("size", 0)}
-            for item in tree
-            if item.get("type") == "blob" and not is_noisy_path(item["path"])
-        ]
+    def list_files(self, path: str = "") -> list[dict]:
+        self.ensure_cloned()
+        return self._local_backend().list_files(path)
 
     def read_file(self, path: str) -> str:
-        owner, repo = self._owner_repo()
-        url = (
-            f"https://raw.githubusercontent.com/{owner}/{repo}/"
-            f"{self.repository.default_branch}/{path}"
+        self.ensure_cloned()
+        return self._local_backend().read_file(path)
+
+    def search_code(self, query: str) -> list[dict]:
+        self.ensure_cloned()
+        return self._local_backend().search_code(query)
+
+    def _local_backend(self) -> LocalBackend:
+        local_repository = SimpleNamespace(
+            source=str(self.clone_dir),
+            file_tree=self.repository.file_tree,
         )
-        response = requests.get(url, headers=self._headers(), timeout=30)
-        response.raise_for_status()
-        return response.text
-
-    def search_code(self, query: str) -> list[dict] | dict:
-        token = os.getenv("GITHUB_TOKEN")
-        if not token:
-            return {
-                "error": (
-                    "GitHub token required for code search. "
-                    "Set GITHUB_TOKEN in .env."
-                )
-            }
-
-        owner, repo = self._owner_repo()
-        response = requests.get(
-            "https://api.github.com/search/code",
-            headers=self._headers(),
-            params={"q": f"{query} repo:{owner}/{repo}"},
-            timeout=30,
-        )
-        response.raise_for_status()
-
-        results = []
-        for item in response.json().get("items", []):
-            if len(results) >= 10:
-                break
-            remaining = 10 - len(results)
-            results.extend(self._matches_in_file(item["path"], query, remaining))
-        return results[:10]
-
-    def _owner_repo(self) -> tuple[str, str]:
-        parsed = urlparse(self.repository.source)
-        parts = [part for part in parsed.path.strip("/").split("/") if part]
-        if len(parts) < 2:
-            raise ValueError("GitHub source must include owner and repository name")
-        return parts[0], parts[1].removesuffix(".git")
-
-    def _headers(self) -> dict[str, str]:
-        headers = {"Accept": "application/vnd.github+json"}
-        token = os.getenv("GITHUB_TOKEN")
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        return headers
-
-    def _matches_in_file(self, path: str, query: str, limit: int) -> list[dict]:
-        matches = []
-        try:
-            content = self.read_file(path)
-        except requests.RequestException:
-            return matches
-
-        for line_number, line in enumerate(content.splitlines(), start=1):
-            if query.lower() in line.lower():
-                matches.append(
-                    {"path": path, "line_number": line_number, "line": line.strip()}
-                )
-                if len(matches) >= limit:
-                    break
-        return matches
+        return LocalBackend(local_repository)
